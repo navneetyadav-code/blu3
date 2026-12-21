@@ -54,6 +54,8 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [guestName, setGuestName] = useState("");
+  const [guestError, setGuestError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -75,6 +77,33 @@ export default function LoginPage() {
       router.refresh();
     } catch {
       setError("Login failed. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGuestLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = guestName.trim().slice(0, 40);
+    if (!name) {
+      setGuestError("Please enter your name to join as guest.");
+      return;
+    }
+    setGuestError("");
+    setSubmitting(true);
+    try {
+      const { error } = await authClient.signIn.anonymous();
+      if (error) {
+        setGuestError(error.message || "Guest join failed. Please try again.");
+        return;
+      }
+      // Best effort: if renaming fails the guest keeps the generated
+      // Guest-XXXX name and can still join rooms.
+      await authClient.updateUser({ name }).catch(() => null);
+      router.replace(getDestination());
+      router.refresh();
+    } catch {
+      setGuestError("Guest join failed. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -184,6 +213,51 @@ export default function LoginPage() {
           <DiscordLogo />
           continue with Discord
         </button>
+
+        <div className="flex items-center gap-2 my-3">
+          <div className="flex-1 h-px bg-white/30" />
+          <span className="text-white/60 text-xs">or</span>
+          <div className="flex-1 h-px bg-white/30" />
+        </div>
+
+        <form onSubmit={handleGuestLogin}>
+          <input
+            type="text"
+            required
+            autoComplete="name"
+            maxLength={40}
+            placeholder="your name"
+            value={guestName}
+            onChange={(e) => setGuestName(e.target.value)}
+            className="w-full rounded-lg py-1.5 px-3 mb-2 text-sm text-white placeholder-white/50 outline-none"
+            style={{
+              background: "rgba(255,255,255,0.1)",
+              border: "1px solid rgba(255,255,255,0.3)",
+            }}
+          />
+          {guestError && (
+            <p role="alert" className="text-red-300 text-xs text-left mb-2">
+              {guestError}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={submitting}
+            className="flex items-center justify-center gap-2 w-full rounded-lg py-1.5 text-white text-sm font-semibold transition-all duration-500 cursor-pointer disabled:opacity-60"
+            style={{
+              background: "rgba(255,255,255,0.15)",
+              border: "1px solid rgba(255,255,255,0.4)",
+            }}
+            onMouseOver={(e) =>
+              (e.currentTarget.style.background = "rgba(255,255,255,0.25)")
+            }
+            onMouseOut={(e) =>
+              (e.currentTarget.style.background = "rgba(255,255,255,0.15)")
+            }
+          >
+            {submitting ? "joining..." : "join as guest"}
+          </button>
+        </form>
       </div>
     </div>
   );
