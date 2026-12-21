@@ -66,6 +66,7 @@ export default function RoomPage() {
   useEffect(() => {
     engineRef.current = engine;
   }, [engine]);
+  const driftGraceUntilRef = useRef(0);
 
   const { likedTrackIds, toggleLike } = usePlaylists();
   const searchState = useSearch();
@@ -151,15 +152,30 @@ export default function RoomPage() {
       const p = playerRef_fix.current;
       if (p.nowPlaying?.videoId === state.videoId) {
         if (state.isPlaying) {
-          if (p.playerState === "ended" || p.playerState === "loading") {
-            p.play?.();
-          } else {
-            p.play?.();
+          p.play?.();
+          if (
+            !canControlPlaybackRef.current &&
+            p.playerState === "playing" &&
+            Date.now() > driftGraceUntilRef.current
+          ) {
+            const drift =
+              actualCurrentTime - engineRef.current.getCurrentTime();
+            if (Math.abs(drift) > 0.4) {
+              engineRef.current.seekTo(actualCurrentTime);
+              driftGraceUntilRef.current = Date.now() + 2000;
+            } else if (Math.abs(drift) > 0.12) {
+              engineRef.current.setPlaybackRate(drift > 0 ? 1.05 : 0.95);
+            } else if (Math.abs(drift) <= 0.05) {
+              engineRef.current.setPlaybackRate(1);
+            }
           }
         } else {
+          engineRef.current.setPlaybackRate(1);
           p.pause?.();
         }
       } else {
+        engineRef.current.setPlaybackRate(1);
+        driftGraceUntilRef.current = Date.now() + 3000;
         p.playTrack(
           {
             id: `room-${state.videoId}`,
@@ -315,8 +331,11 @@ export default function RoomPage() {
       duration_ms?: number;
     }) => {
       if (!state.videoId) return;
-      const elapsed = Math.max(0, (getSyncedTime() - state.serverTime) / 1000);
-      const adjustedSeek = state.seekTo > 0 ? state.seekTo + elapsed : 0;
+      const elapsed = Math.min(
+        60,
+        Math.max(0, (getSyncedTime() - state.serverTime) / 1000),
+      );
+      const adjustedSeek = Math.max(0, state.seekTo ?? 0) + elapsed;
 
       const track = {
         id: state.id ?? `room-${state.videoId}`,
@@ -330,7 +349,14 @@ export default function RoomPage() {
         image: state.image ?? "",
       };
 
+      driftGraceUntilRef.current = Date.now() + 3000;
       if (player.nowPlaying?.videoId === state.videoId) {
+        if (
+          !canControlPlayback &&
+          Math.abs(engineRef.current.getCurrentTime() - adjustedSeek) > 0.4
+        ) {
+          engineRef.current.seekTo(adjustedSeek);
+        }
         player.play?.();
       } else if (!canControlPlayback && listenerMuted) {
         player.playTrack(track, adjustedSeek, true);
@@ -344,6 +370,7 @@ export default function RoomPage() {
 
   const handlePause = useCallback(
     (state: { serverTime: number; positionSec: number }) => {
+      driftGraceUntilRef.current = Date.now() + 2000;
       engineRef.current.seekTo(state.positionSec);
       player.pause?.();
     },
@@ -353,6 +380,7 @@ export default function RoomPage() {
   const handleSeek = useCallback(
     (state: { seekTo: number; serverTime: number }) => {
       const elapsed = Math.max(0, (getSyncedTime() - state.serverTime) / 1000);
+      driftGraceUntilRef.current = Date.now() + 2000;
       engineRef.current.seekTo(state.seekTo + elapsed);
     },
     [getSyncedTime],
@@ -997,6 +1025,31 @@ export default function RoomPage() {
     player.playerState,
     engineRef.current.currentTime,
     sendProgress,
+  ]);
+
+  useEffect(() => {
+    if (
+      !joined ||
+      !connected ||
+      canControlPlayback ||
+      !playback?.videoId ||
+      !playback.isPlaying ||
+      player.playerState === "ended" ||
+      player.playerState === "idle"
+    )
+      return;
+    const syncId = window.setInterval(() => {
+      requestSync();
+    }, 5000);
+    return () => window.clearInterval(syncId);
+  }, [
+    joined,
+    connected,
+    canControlPlayback,
+    playback?.videoId,
+    playback?.isPlaying,
+    player.playerState,
+    requestSync,
   ]);
 
   const openSearchOverlay = useCallback(() => {
