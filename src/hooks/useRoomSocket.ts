@@ -61,7 +61,7 @@ interface SeekMessage {
 }
 
 type RoomSocketMessage =
-  | { type: "clock_sync"; serverTime: number }
+  | { type: "clock_sync"; serverTime: number; clientTime?: number }
   | {
       type: "play";
       videoId: string;
@@ -141,6 +141,9 @@ export function useRoomSocket({
 }: UseRoomSocketProps) {
   const wsRef = useRef<WebSocket | null>(null);
   const clockOffsetRef = useRef(0);
+  const clockSamplesRef = useRef<Array<{ rtt: number; offset: number; at: number }>>([]);
+  const hasClockSampleRef = useRef(false);
+  const clockBurstTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const [connected, setConnected] = useState(false);
   const [initialDataLoaded, setInitialDataLoaded] = useState(false);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
@@ -210,6 +213,23 @@ export function useRoomSocket({
     }
   }, []);
 
+  const sendClockSyncBurst = useCallback((count: number) => {
+    for (let i = 0; i < count; i++) {
+      const timer = setTimeout(() => {
+        const ws = wsRef.current;
+        if (ws?.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              type: "clock_sync_request",
+              clientTime: Date.now(),
+            }),
+          );
+        }
+      }, i * 300);
+      clockBurstTimersRef.current.push(timer);
+    }
+  }, []);
+
   const scheduleReconnect = useCallback(() => {
     if (disposedRef.current) return;
     const attempt = reconnectAttemptRef.current;
@@ -228,9 +248,27 @@ export function useRoomSocket({
 
     switch (msg.type) {
       case "clock_sync": {
-        const offset = msg.serverTime - Date.now();
-        clockOffsetRef.current = offset;
-        setClockOffsetMs(offset);
+        const now = Date.now();
+        if (typeof msg.clientTime === "number") {
+          const rtt = now - msg.clientTime;
+          if (rtt < 0 || rtt > 2000) break;
+          const offset = msg.serverTime + rtt / 2 - now;
+          const samples = clockSamplesRef.current.filter(
+            (s) => now - s.at < 60000,
+          );
+          samples.push({ rtt, offset, at: now });
+          clockSamplesRef.current = samples.slice(-12);
+          const best = clockSamplesRef.current.reduce((a, b) =>
+            b.rtt < a.rtt ? b : a,
+          );
+          hasClockSampleRef.current = true;
+          clockOffsetRef.current = best.offset;
+          setClockOffsetMs(best.offset);
+        } else if (!hasClockSampleRef.current) {
+          const offset = msg.serverTime - now;
+          clockOffsetRef.current = offset;
+          setClockOffsetMs(offset);
+        }
         break;
       }
       case "room:joined":
@@ -363,6 +401,7 @@ export function useRoomSocket({
         for (const msg of pending) {
           ws.send(msg);
         }
+        sendClockSyncBurst(5);
       };
       ws.onclose = () => {
         if (wsRef.current === ws) wsRef.current = null;
@@ -373,15 +412,19 @@ export function useRoomSocket({
       ws.onerror = () => {};
       ws.onmessage = handleMessage;
     })();
-  }, [handleMessage, scheduleReconnect]);
+  }, [handleMessage, scheduleReconnect, sendClockSyncBurst]);
 
   connectRef.current = connectWs;
 
   useEffect(() => {
     disposedRef.current = false;
+    clockSamplesRef.current = [];
+    hasClockSampleRef.current = false;
     connectWs();
     return () => {
       disposedRef.current = true;
+      clockBurstTimersRef.current.forEach(clearTimeout);
+      clockBurstTimersRef.current = [];
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
       wsRef.current?.close();
@@ -392,10 +435,10 @@ export function useRoomSocket({
   useEffect(() => {
     if (!roomCode) return;
     const interval = setInterval(() => {
-      safeSend(JSON.stringify({ type: "clock_sync_request" }));
-    }, 300000);
+      sendClockSyncBurst(3);
+    }, 30000);
     return () => clearInterval(interval);
-  }, [roomCode, safeSend]);
+  }, [roomCode, sendClockSyncBurst]);
 
   const sendChat = useCallback(
     (text: string) => {
