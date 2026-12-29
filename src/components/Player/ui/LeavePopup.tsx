@@ -10,11 +10,11 @@ interface LeavePopupProps {
 export function LeavePopup({ isVisible, onConfirm, onCancel }: LeavePopupProps) {
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center transition-opacity duration-200 ease-in-out ${isVisible ? "opacity-100" : "opacity-0"}`}
+      data-portal-modal="true" inert={!isVisible} aria-hidden={!isVisible} className={`fixed inset-0 z-50 flex items-center justify-center transition-opacity duration-200 ease-in-out ${isVisible ? "opacity-100" : "opacity-0 pointer-events-none"}`}
       onClick={onCancel}
     >
       <div
-        className="w-80 p-4 text-center border border-white/30 bg-black/35 backdrop-blur-sm rounded-[24px]"
+        className="w-80 max-w-[calc(100vw-24px)] p-4 text-center border border-white/30 bg-black/35 backdrop-blur-sm rounded-[24px]"
         onClick={(e) => e.stopPropagation()}
       >
         <p className="text-white text-xl font-semibold leading-snug py-6">

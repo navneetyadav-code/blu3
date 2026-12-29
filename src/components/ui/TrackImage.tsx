@@ -120,8 +120,8 @@ export function TrackImage({
       onLoad={(event) => {
         const img = event.currentTarget;
         if (
-          currentSrc.includes("i.ytimg.com") &&
-          img.naturalWidth <= 120 &&
+          ((currentSrc.includes("i.ytimg.com") && img.naturalWidth <= 120) ||
+            img.naturalWidth <= 2) &&
           attempt < candidates.length - 1
         ) {
           setAttempt((value) => value + 1);

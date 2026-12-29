@@ -21,6 +21,8 @@ export interface PlayerEngineResult {
   progress: number;
   audioRef: React.RefObject<HTMLAudioElement | null>;
   seekTo: (time: number) => void;
+  getCurrentTime: () => number;
+  setPlaybackRate: (rate: number) => void;
   cacheResolvedUrl: (videoId: string, url: string) => void;
   preloadAudioData: (url: string) => void;
   prefetchNextTrack: (track: Track) => void;
@@ -37,6 +39,33 @@ let playerCounter = 0;
 const STALE_THRESHOLD_MS = 30 * 60 * 1000;
 const YT_POLL_MS = 250;
 const AUDIO_POLL_MS = 3000;
+// ── Adaptive audio quality (JioSaavn CDN bitrate variants) ──
+type AudioQuality = 128 | 160 | 320;
+export function autoQualityEnabled(): boolean {
+  try { return localStorage.getItem("blu3-auto-quality") !== "off"; } catch { return true; }
+}
+function pickQuality(): AudioQuality {
+  if (!autoQualityEnabled()) return 320;
+  try {
+    const c = (navigator as any).connection;
+    if (!c) return 320;
+    if (c.saveData) return 128;
+    const down = c.downlink ?? 10;
+    const type = c.effectiveType ?? "4g";
+    if (type === "slow-2g" || type === "2g" || down < 0.7) return 128;
+    if (type === "3g" || down < 2.5) return 160;
+    return 320;
+  } catch { return 320; }
+}
+function withQuality(url: string, q: AudioQuality): string {
+  // Saavn CDN URLs carry _320/_160/_128/_96 before extension/query
+  return url.replace(/_(320|160|128|96)(?=[._?])/, `_${q}`);
+}
+function qualityOf(url: string): AudioQuality | null {
+  const m = url.match(/_(320|160|128|96)(?=[._?])/);
+  return m ? (Number(m[1]) === 96 ? 128 : Number(m[1])) as AudioQuality : null;
+}
+
 
 export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult {
   const configRef = useRef(config);
@@ -67,8 +96,14 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
   const trackStartWallRef = useRef(0);
   const trackDurationMsRef = useRef(0);
   const currentTimeRef = useRef(0);
+  const playbackRateRef = useRef(1);
+  const qualityRef = useRef<AudioQuality>(320);
+  const lowBufferPollsRef = useRef(0);
+  const lastQualitySwitchRef = useRef(0);
   const pauseStartRef = useRef(0);
   const totalPausedRef = useRef(0);
+  const bgResumeAttemptsRef = useRef(0);
+  const bgResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const resolvedUrlsRef = useRef(new Map<string, string>());
   const resolvedTimestampsRef = useRef(new Map<string, number>());
@@ -88,7 +123,10 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       const el = new Audio();
       el.preload = "auto";
       el.crossOrigin = "use-credentials";
-      el.style.display = "none";
+      // Not display:none — some mobile browsers deprioritise/pause hidden
+      // media in background. 1px transparent keeps it "rendered".
+      el.style.cssText = "position:fixed;bottom:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
+      el.setAttribute("playsinline", "");
       document.body.appendChild(el);
 
       const guard = (fn: () => void) => () => {
@@ -99,8 +137,27 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
         fn();
       };
 
-      el.onplay = guard(() => configRef.current.onPlay());
-      el.onpause = guard(() => configRef.current.onPause());
+      el.onplay = guard(() => {
+        bgResumeAttemptsRef.current = 0;
+        try { if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing"; } catch {}
+        configRef.current.onPlay();
+      });
+      el.onpause = guard(() => {
+        // Watchdog: browser paused us in background while user intends
+        // playing -> auto-resume instead of reporting a pause.
+        if (configRef.current.isPlaying && !el.ended && el.src && bgResumeAttemptsRef.current < 12) {
+          bgResumeAttemptsRef.current++;
+          if (bgResumeTimerRef.current) clearTimeout(bgResumeTimerRef.current);
+          bgResumeTimerRef.current = setTimeout(() => {
+            if (configRef.current.isPlaying && el.paused && !el.ended) {
+              el.play().catch(() => {});
+            }
+          }, 350);
+          return;
+        }
+        try { if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused"; } catch {}
+        configRef.current.onPause();
+      });
       el.onended = guard(() => {
         if (!endedSentRef.current && !youtubeErrorRef.current) {
           endedSentRef.current = true;
@@ -125,29 +182,37 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     audio2Ref.current = elB;
     activeAudioRef.current = "a";
 
+    let lastUiA = 0;
     const onTimeUpdateA = () => {
       if (activeAudioRef.current !== "a") return;
       if (lastModeRef.current !== "audio") return;
       try {
         const cur = elA.currentTime;
+        currentTimeRef.current = cur;
+        const now = performance.now();
+        if (now - lastUiA < 250) return; // UI state max 4x/s, not per event
+        lastUiA = now;
         const dur = elA.duration || 0;
         setCurrentTime(cur);
-        currentTimeRef.current = cur;
-        setDuration(dur);
+        setDuration((prev) => (Math.abs(prev - dur) > 0.5 ? dur : prev));
         if (dur > 0) setProgress((cur / dur) * 100);
       } catch {}
     };
     elA.addEventListener("timeupdate", onTimeUpdateA);
 
+    let lastUiB = 0;
     const onTimeUpdateB = () => {
       if (activeAudioRef.current !== "b") return;
       if (lastModeRef.current !== "audio") return;
       try {
         const cur = elB.currentTime;
+        currentTimeRef.current = cur;
+        const now = performance.now();
+        if (now - lastUiB < 250) return;
+        lastUiB = now;
         const dur = elB.duration || 0;
         setCurrentTime(cur);
-        currentTimeRef.current = cur;
-        setDuration(dur);
+        setDuration((prev) => (Math.abs(prev - dur) > 0.5 ? dur : prev));
         if (dur > 0) setProgress((cur / dur) * 100);
       } catch {}
     };
@@ -301,7 +366,8 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     lastModeRef.current = "audio";
 
     const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    const streamingUrl = url.startsWith("http") ? url : `${base}${url}`;
+    qualityRef.current = pickQuality(); lowBufferPollsRef.current = 0;
+    const streamingUrl = withQuality(url.startsWith("http") ? url : `${base}${url}`, qualityRef.current);
 
     // Check if inactive element already has this URL buffered (Layer 2: preload)
     const inactive = getInactiveAudio();
@@ -312,6 +378,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       activeAudioRef.current = activeAudioRef.current === "a" ? "b" : "a";
       const target = getActiveAudio();
       if (target) {
+        target.playbackRate = playbackRateRef.current;
         target.volume = configRef.current.isMuted ? 0 : configRef.current.volume / 100;
         if (startTime > 0 && Math.abs(target.currentTime - startTime) > 0.5) target.currentTime = startTime;
         if (configRef.current.isPlaying) {
@@ -329,6 +396,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     const target = getActiveAudio();
     if (!target) { return; }
     target.src = streamingUrl;
+    target.playbackRate = playbackRateRef.current;
     target.volume = configRef.current.isMuted ? 0 : configRef.current.volume / 100;
 
     const onLoaded = () => {
@@ -369,6 +437,27 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
           if (configRef.current.isPlaying) safePlay(a);
           return;
         }
+        // Adaptive: sustained low buffer -> drop bitrate, keep position
+        try {
+          let ahead = 0;
+          for (let i = 0; i < a.buffered.length; i++) {
+            if (a.buffered.start(i) <= a.currentTime && a.currentTime <= a.buffered.end(i))
+              ahead = a.buffered.end(i) - a.currentTime;
+          }
+          const curQ = qualityOf(a.src);
+          if (curQ && curQ > 128 && ahead < 3 && a.currentTime > 5) lowBufferPollsRef.current++;
+          else lowBufferPollsRef.current = 0;
+          if (autoQualityEnabled() && curQ && curQ > 128 && lowBufferPollsRef.current >= 2 && Date.now() - lastQualitySwitchRef.current > 20000) {
+            const nextQ: AudioQuality = curQ === 320 ? 160 : 128;
+            const pos = a.currentTime;
+            lastQualitySwitchRef.current = Date.now();
+            lowBufferPollsRef.current = 0;
+            qualityRef.current = nextQ;
+            a.src = withQuality(a.src, nextQ);
+            a.currentTime = pos;
+            safePlay(a);
+          }
+        } catch {}
         const cur = a.currentTime;
         const dur = a.duration || 0;
         setCurrentTime(cur);
@@ -428,6 +517,12 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
               return;
             }
             if (startTime > 0) playerRef.current?.seekTo?.(startTime, true);
+            try {
+              const rates = playerRef.current?.getAvailablePlaybackRates?.() ?? [];
+              if (rates.some((r: number) => Math.abs(r - playbackRateRef.current) < 0.01)) {
+                playerRef.current?.setPlaybackRate?.(playbackRateRef.current);
+              }
+            } catch {}
             startYTProgress();
           },
           onStateChange: (e: any) => {
@@ -436,9 +531,19 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
             const S = window.YT.PlayerState;
             const stateNames: Record<number, string> = { [-1]: "UNSTARTED", [0]: "ENDED", [1]: "PLAYING", [2]: "PAUSED", [3]: "BUFFERING", [5]: "CUED" };
             if (e.data === S.PLAYING) {
+              bgResumeAttemptsRef.current = 0;
+              try { if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing"; } catch {}
               configRef.current.onPlay();
               startYTProgress();
+            } else if (e.data === S.PAUSED && configRef.current.isPlaying && bgResumeAttemptsRef.current < 12) {
+              // Background auto-pause of hidden YT iframe: try resume.
+              bgResumeAttemptsRef.current++;
+              if (bgResumeTimerRef.current) clearTimeout(bgResumeTimerRef.current);
+              bgResumeTimerRef.current = setTimeout(() => {
+                if (configRef.current.isPlaying) { try { playerRef.current?.playVideo?.(); } catch {} }
+              }, 400);
             } else if (e.data === S.PAUSED || e.data === S.ENDED) {
+              try { if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused"; } catch {}
               configRef.current.onPause();
                 if (e.data === S.ENDED) {
                   if (progressIntRef.current) { clearInterval(progressIntRef.current); progressIntRef.current = null; }
@@ -519,6 +624,9 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
 
     // Layer 1: stop audio NOW, clear everything
     stopCurrentImmediately();
+    playbackRateRef.current = 1;
+    if (audioRef.current) audioRef.current.playbackRate = 1;
+    if (audio2Ref.current) audio2Ref.current.playbackRate = 1;
     setCurrentTime(0);
     setDuration(0);
     setProgress(0);
@@ -547,22 +655,33 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
 
     const signal = resolveAbortRef.current?.signal;
 
-    resolveTrackSource(videoId, track?.name ?? "", track?.artists?.[0]?.name, track?.duration_ms, track?.source, signal)
-      .then((result) => {
-        if (videoId !== lastVideoIdRef.current) { return; }
-        if (result.audioUrl) {
-          resolvedUrlsRef.current.set(videoId, result.audioUrl);
-          resolvedTimestampsRef.current.set(videoId, Date.now());
-          startAudio(result.audioUrl, cfg1.pendingStartTimeRef.current);
-        } else {
-          resolvedYoutubeRef.current.add(videoId);
-          startYT(videoId, cfg1.pendingStartTimeRef.current);
-        }
-      })
-      .catch(() => {
-        if (videoId !== lastVideoIdRef.current) { return; }
-        startYT(videoId, 0);
-      });
+    // Retry resolve once before YT fallback: audio element survives
+    // background far better than a hidden YouTube iframe.
+    const tryResolve = (attempt: number) => {
+      resolveTrackSource(videoId, track?.name ?? "", track?.artists?.[0]?.name, track?.duration_ms, track?.source, signal)
+        .then((result) => {
+          if (videoId !== lastVideoIdRef.current) { return; }
+          if (result.audioUrl) {
+            resolvedUrlsRef.current.set(videoId, result.audioUrl);
+            resolvedTimestampsRef.current.set(videoId, Date.now());
+            startAudio(result.audioUrl, cfg1.pendingStartTimeRef.current);
+          } else if (attempt < 1) {
+            setTimeout(() => { if (videoId === lastVideoIdRef.current) tryResolve(attempt + 1); }, 800);
+          } else {
+            resolvedYoutubeRef.current.add(videoId);
+            startYT(videoId, cfg1.pendingStartTimeRef.current);
+          }
+        })
+        .catch(() => {
+          if (videoId !== lastVideoIdRef.current) { return; }
+          if (attempt < 1) {
+            setTimeout(() => { if (videoId === lastVideoIdRef.current) tryResolve(attempt + 1); }, 800);
+          } else {
+            startYT(videoId, 0);
+          }
+        });
+    };
+    tryResolve(0);
   }, [config.nowPlaying?.videoId, startAudio, startYT, stopCurrentImmediately]);
 
   // ── Play/pause effect ──
@@ -688,17 +807,57 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     return () => { stopBothRef.current(); };
   }, []);
 
-  // ── Seek ──
-  const seekTo = useCallback((time: number) => {
-    if (mode === "audio") {
+  const setPlaybackRate = useCallback((rate: number) => {
+    const clamped = Math.min(1.25, Math.max(0.75, rate));
+    playbackRateRef.current = clamped;
+    if (audioRef.current) audioRef.current.playbackRate = clamped;
+    if (audio2Ref.current) audio2Ref.current.playbackRate = clamped;
+    if (lastModeRef.current === "youtube" && playerRef.current) {
+      try {
+        const rates = playerRef.current.getAvailablePlaybackRates?.() ?? [];
+        if (rates.some((r: number) => Math.abs(r - clamped) < 0.01)) {
+          playerRef.current.setPlaybackRate?.(clamped);
+        }
+      } catch {}
+    }
+  }, []);
+
+  const getCurrentTime = useCallback((): number => {
+    if (lastModeRef.current === "youtube" && playerRef.current) {
+      const cur = playerRef.current.getCurrentTime?.();
+      if (typeof cur === "number" && Number.isFinite(cur)) return cur;
+    }
+    if (lastModeRef.current === "audio") {
       const audio = getActiveAudio();
-      if (audio) audio.currentTime = time;
-    } else if (mode === "youtube") {
+      if (audio && Number.isFinite(audio.currentTime)) return audio.currentTime;
+    }
+    return currentTimeRef.current;
+  }, []);
+
+  // ── Seek ──
+  const seekTo = useCallback((rawTime: number) => {
+    setPlaybackRate(1);
+    const dur = trackDurationMsRef.current > 0 ? trackDurationMsRef.current / 1000 : Infinity;
+    const time = Math.max(0, Math.min(rawTime, Number.isFinite(dur) ? Math.max(0, dur - 0.25) : rawTime));
+    if (lastModeRef.current === "audio") {
+      const audio = getActiveAudio();
+      if (audio) {
+        const wasPlaying = !audio.paused;
+        const apply = () => {
+          try { audio.currentTime = time; } catch { /* not seekable yet */ }
+          if (wasPlaying && audio.paused) void audio.play().catch(() => {});
+        };
+        // Setting currentTime before metadata loads is dropped by some
+        // mobile browsers — defer until the element is seekable.
+        if (audio.readyState >= 1) apply();
+        else audio.addEventListener("loadedmetadata", apply, { once: true });
+      }
+    } else if (lastModeRef.current === "youtube") {
       if (playerRef.current) playerRef.current.seekTo?.(time, true);
     }
     setCurrentTime(time);
     currentTimeRef.current = time;
-  }, [mode]);
+  }, [setPlaybackRate]);
 
   const cacheResolvedUrl = useCallback((videoId: string, url: string) => {
     resolvedUrlsRef.current.set(videoId, url);
@@ -710,7 +869,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     const inactive = getInactiveAudio();
     if (!inactive) return;
     const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    const absoluteUrl = url.startsWith("http") ? url : `${base}${url}`;
+    const absoluteUrl = withQuality(url.startsWith("http") ? url : `${base}${url}`, pickQuality());
     if (inactive.src === absoluteUrl) return;
     inactive.preload = "auto";
     inactive.src = absoluteUrl;
@@ -748,5 +907,5 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     }).catch(() => {});
   }, [preloadAudioData]);
 
-  return { mode, currentTime, duration, progress, audioRef, seekTo, cacheResolvedUrl, preloadAudioData, prefetchNextTrack };
+  return { mode, currentTime, duration, progress, audioRef, seekTo, getCurrentTime, setPlaybackRate, cacheResolvedUrl, preloadAudioData, prefetchNextTrack };
 }

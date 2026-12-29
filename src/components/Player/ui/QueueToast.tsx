@@ -14,7 +14,7 @@ interface Props {
 
 export function QueueToast({ data }: Props) {
   return (
-    <div className="fixed top-24 right-4 lg:right-[calc(50%-35rem)] z-50 animate-in slide-in-from-right-4 fade-in duration-300">
+    <div className="pointer-events-none fixed top-[calc(96px+env(safe-area-inset-top))] right-4 z-[90] animate-in slide-in-from-right-4 fade-in duration-300">
       <div className="flex items-center gap-3 px-4 py-3 rounded-2xl border border-white/[0.12] bg-white/[0.06] backdrop-blur-2xl shadow-[0_8px_32px_-8px_rgba(0,0,0,0.6)]">
         <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 bg-white/10">
           {data.image ? (

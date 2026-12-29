@@ -91,9 +91,11 @@ export function usePlayerState(): UsePlayerStateReturn {
 
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
+    // Keep the Android/lock-screen card alive while a track is loaded:
+    // "none" dismisses it, so only use it when nothing is loaded.
     navigator.mediaSession.playbackState =
       playerState === "playing" ? "playing"
-      : playerState === "paused" ? "paused"
+      : nowPlayingRef.current ? "paused"
       : "none";
   }, [playerState]);
 
@@ -101,20 +103,31 @@ export function usePlayerState(): UsePlayerStateReturn {
 
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
-    if (playerState !== "playing" || !nowPlaying) {
-      if (!nowPlaying) lastMetadataVideoIdRef.current = null;
-      return;
-    }
+    if (!nowPlaying) { lastMetadataVideoIdRef.current = null; return; }
     if (nowPlaying.videoId && nowPlaying.videoId === lastMetadataVideoIdRef.current) return;
     lastMetadataVideoIdRef.current = nowPlaying.videoId;
     try {
+      // High-res artwork variants: JioSaavn CDN encodes size in the URL
+      // (150x150/500x500), YouTube thumbs use maxresdefault. Android picks
+      // the best size for the lock-screen / notification card.
+      const img = nowPlaying.image || "";
+      const variant = (size: string) =>
+        img.replace(/\b(50|150|250|500)x\1\b/g, size);
+      const artwork = img
+        ? [
+            { src: variant("150x150"), sizes: "150x150" },
+            { src: variant("250x250"), sizes: "250x250" },
+            { src: variant("500x500"), sizes: "500x500" },
+            { src: img, sizes: "512x512" },
+          ].filter((a, i, arr) => arr.findIndex((b) => b.src === a.src) === i)
+        : [{ src: "/icon-512.png", sizes: "512x512", type: "image/png" }];
       navigator.mediaSession.metadata = new MediaMetadata({
         title: nowPlaying.name || "Unknown",
-        artist: nowPlaying.artists?.[0]?.name || "Unknown",
-        album: nowPlaying.album?.name || "",
-        artwork: nowPlaying.image
-          ? [{ src: nowPlaying.image, sizes: "512x512", type: "image/png" }]
-          : [],
+        artist:
+          nowPlaying.artists?.map((a) => a.name).filter(Boolean).join(", ") ||
+          "Unknown",
+        album: nowPlaying.album?.name || "Blu3",
+        artwork,
       });
     } catch {}
   }, [playerState, nowPlaying]);
@@ -150,6 +163,8 @@ export function usePlayerState(): UsePlayerStateReturn {
 
   const handlePlayEvent = useCallback(() => {
     setPlayerState("playing");
+    try { if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing"; } catch {}
+    try { window.dispatchEvent(new CustomEvent("blu3:playing")); } catch {}
   }, []);
 
   const handlePauseEvent = useCallback(() => {
@@ -171,7 +186,7 @@ export function usePlayerState(): UsePlayerStateReturn {
       if (!("mediaSession" in navigator)) return;
       navigator.mediaSession.playbackState =
         playerState === "playing" ? "playing"
-        : playerState === "paused" ? "paused"
+        : nowPlayingRef.current ? "paused"
         : "none";
     });
     return unsub;

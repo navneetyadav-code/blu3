@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { TrackImage } from "@/components/ui/TrackImage";
 import Link from "next/link";
+import { vibeModeOn, setVibeMode } from "@/lib/dj";
 
 interface ProfileProps {
   size?: "sm" | "md" | "lg" | "xl" | "2xl";
@@ -14,6 +15,12 @@ export function Profile({ size = "sm" }: ProfileProps) {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [autoQuality, setAutoQuality] = useState(true);
+  useEffect(() => { try { setAutoQuality(localStorage.getItem("blu3-auto-quality") !== "off"); } catch {} }, [open]);
+  const toggleAutoQuality = () => { const next = !autoQuality; setAutoQuality(next); try { localStorage.setItem("blu3-auto-quality", next ? "on" : "off"); } catch {} };
+  const [vibeMode, setVibe] = useState(true);
+  useEffect(() => { setVibe(vibeModeOn()); }, [open]);
+  const toggleVibeMode = () => { const next = !vibeMode; setVibe(next); setVibeMode(next); };
 
   useEffect(() => {
     if (open) {
@@ -77,11 +84,11 @@ export function Profile({ size = "sm" }: ProfileProps) {
       {open &&
         createPortal(
           <div
-            className={`fixed inset-0 z-50 flex items-center justify-center bg-black/55 transition-opacity duration-200 ease-in-out ${visible ? "opacity-100" : "opacity-0"}`}
+            data-portal-modal="true" inert={!visible} aria-hidden={!visible} className={`fixed inset-0 z-50 flex items-center justify-center bg-black/55 transition-opacity duration-200 ease-in-out ${visible ? "opacity-100" : "opacity-0 pointer-events-none"}`}
             onClick={close}
           >
             <div
-              className="w-80 p-4 text-center border border-white/30 bg-black/35 backdrop-blur-sm rounded-[24px]"
+              className="w-80 max-w-[calc(100vw-24px)] max-h-[calc(100dvh-24px)] overflow-y-auto p-4 text-center border border-white/30 bg-black/35 backdrop-blur-sm rounded-[24px]"
               onClick={(e) => e.stopPropagation()}
             >
               {user.avatar ? (
@@ -105,6 +112,38 @@ export function Profile({ size = "sm" }: ProfileProps) {
                 {user.name}
               </p>
               <p className="text-white/60 text-sm mt-0.5 mb-6">{user.email}</p>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoQuality}
+                onClick={toggleAutoQuality}
+                className="mb-3 flex w-full cursor-pointer items-center justify-between rounded-xl bg-white/10 px-3 py-2.5 text-left transition hover:bg-white/15"
+              >
+                <span>
+                  <span className="block text-sm font-semibold text-white">Auto audio quality</span>
+                  <span className="block text-xs text-white/55">Adjusts to your network</span>
+                </span>
+                <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${autoQuality ? "bg-[#1db954]" : "bg-white/25"}`}>
+                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${autoQuality ? "left-[22px]" : "left-0.5"}`} />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={vibeMode}
+                onClick={toggleVibeMode}
+                className="mb-3 flex w-full cursor-pointer items-center justify-between rounded-xl bg-white/10 px-3 py-2.5 text-left transition hover:bg-white/15"
+              >
+                <span>
+                  <span className="block text-sm font-semibold text-white">Vibe Mode</span>
+                  <span className="block text-xs text-white/55">DJ lights that move with the song</span>
+                </span>
+                <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${vibeMode ? "bg-[#1db954]" : "bg-white/25"}`}>
+                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${vibeMode ? "left-[22px]" : "left-0.5"}`} />
+                </span>
+              </button>
 
               <button
                 onClick={handleLogout}

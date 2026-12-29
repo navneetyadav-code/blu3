@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { RoomStars } from "@/components/Player/ui/RoomStars";
 import { StarIcon, XLogoIcon } from "@phosphor-icons/react";
@@ -9,13 +10,28 @@ import { VideoBackground } from "@/components/VideoBackground";
 import Icon from "@/hooks/useIcon";
 
 export default function Home() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  const router = useRouter();
 
   const [starsMounted, setStarsMounted] = useState(false);
 
   useEffect(() => {
     setStarsMounted(true);
   }, []);
+
+  // Logged-in and guest (anonymous) sessions go straight to the dashboard;
+  // the landing page is only for truly logged-out visitors.
+  useEffect(() => {
+    if (!loading && user) router.replace("/browse");
+  }, [loading, user, router]);
+
+  if (loading || user) {
+    return (
+      <div className="min-h-dvh grid place-items-center bg-[#0a0a0f]">
+        <img src="/logo/tvlogo.svg" alt="Blu3" className="w-24 animate-pulse" />
+      </div>
+    );
+  }
 
   return (
     <div className="relative min-h-dvh safe-area-top safe-area-bottom">
@@ -39,7 +55,7 @@ export default function Home() {
                 <div className="relative w-full h-full flex flex-col lg:flex-row min-h-0 flex-1  gap-0 sm:gap-3 pb-0 lg:pb-0">
                   <aside
                     className="
-                    w-full lg:w-[50%] h-fit lg:h-full shrink-0 sm:min-h-125  lg:min-h-0
+                    w-full lg:flex-1 lg:min-w-0 h-fit lg:h-full shrink min-h-0  lg:min-h-0
                     max-sm:rounded-none sm:rounded-3xl
                     max-sm:border-0 sm:border sm:border-white/10
                     bg-white/5
@@ -130,7 +146,7 @@ export default function Home() {
 
                   <aside
                     className="
-                    flex-1 min-w-0 w-full lg:w-[50%] h-full lg:h-full shrink-0 min-h-95 sm:min-h-0 lg:min-h-0
+                    flex-1 min-w-0 w-full h-full lg:h-full shrink min-h-0
                     max-sm:rounded-none sm:rounded-3xl
                     max-sm:border-0 sm:border-2 sm:border-white/8
                     bg-white/5

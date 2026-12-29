@@ -15,6 +15,7 @@ import { Track } from "@/utils/types";
 import { usePlaylists } from "@/hooks/usePlaylists";
 import { ScrollArea } from "@/components/ui/ScrollArea";
 import { TrackImage } from "@/components/ui/TrackImage";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
 
 interface Props {
   isOpen: boolean;
@@ -82,7 +83,7 @@ export function SearchOverlay({
   ],
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useFocusTrap<HTMLDivElement>(isOpen);
   const { likedTrackIds, toggleLike } = usePlaylists();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
@@ -162,8 +163,9 @@ export function SearchOverlay({
 
       <div
         ref={overlayRef}
+        role="dialog" aria-modal="true" aria-label="Search songs" tabIndex={-1} inert={!isOpen} aria-hidden={!isOpen}
         onClick={handleBackdropClick}
-        className={`fixed inset-0 z-[61] flex items-center justify-center px-4 transition-all duration-300 ${
+        className={`fixed inset-0 z-[61] flex items-center justify-center px-2 transition-all duration-300 ${
           isOpen
             ? "pointer-events-auto opacity-100"
             : "pointer-events-none opacity-0"
@@ -175,11 +177,11 @@ export function SearchOverlay({
           }`}
         >
           <div
-            className={`flex items-center gap-3  border border-white/10  px-6 py-4 shadow-2xl backdrop-blur-3xl
+            className={`flex items-center gap-2 border border-white/10  px-3 py-2 shadow-2xl backdrop-blur-3xl
               ${searchQuery ? "rounded-t-2xl" : "rounded-2xl py-5"}
-              transition-all focus-within:border-white/20 bg-black/50 focus-within:bg-black/50`}
+              transition-all focus-within:border-white/20 glass`}
           >
-            <Search size={20} className="shrink-0 text-white/80" />
+            <Search size={16} className="shrink-0 text-white/80" />
             <input
               ref={inputRef}
               type="text"
@@ -198,17 +200,17 @@ export function SearchOverlay({
           </div>
 
           <div
-            className={`overflow-hidden rounded-b-xl border-x border-b border-white/10 bg-black/40 shadow-2xl backdrop-blur-3xl transition-all duration-500 ${
+            className={`overflow-hidden rounded-b-xl border-x border-b border-white/10 glass-strong shadow-2xl transition-all duration-500 ${
               showResults || showEmpty
-                ? "max-h-[65vh] opacity-100"
+                ? "max-h-[65dvh] opacity-100"
                 : "max-h-0 opacity-0"
             }`}
           >
             {showResults && (
-              <div className="flex flex-col max-h-[65vh]">
+              <div className="flex flex-col max-h-[65dvh]">
                 <ScrollArea className="flex-1">
                   {!isSearching && searchError && (
-                    <div className="py-8 text-center text-sm text-red-400/70">
+                    <div className="py-4 text-center text-xs text-red-400/70">
                       {searchError}
                     </div>
                   )}
@@ -240,7 +242,7 @@ export function SearchOverlay({
                             toggleSelect(track, index);
                           }
                         }}
-                        className={`group flex border-b border-white/20 duration-150 items-center gap-3 px-3 py-3 transition-colors cursor-pointer select-none ${
+                        className={`group flex border-b border-white/20 duration-150 items-center gap-2 px-2 py-1.5 transition-colors cursor-pointer select-none ${
                           isSelected
                             ? ""
                             : isActive
@@ -344,7 +346,7 @@ export function SearchOverlay({
                 {selectedIds.size > 0 && (
                   <div className="border-t border-white/10">
                     <ScrollArea className="px-2 pb-2 pt-1.5">
-                      <div className="flex flex-row gap-2">
+                      <div className="flex flex-row gap-2 overflow-x-auto max-w-full pb-1">
                         {results
                           .map((track, index) => ({
                             track,
@@ -401,7 +403,7 @@ export function SearchOverlay({
                   <div className="border-t border-white/10 bg-black/60 p-2">
                     <button
                       onClick={handleAddSelected}
-                      className="flex w-full items-center justify-center cursor-pointer  gap-2 rounded-lg bg-blue-100 px-4 py-3 text-base font-medium text-black transition-all hover:bg-blue-200"
+                      className="flex w-full items-center justify-center cursor-pointer  gap-2 rounded-lg bg-blue-100 px-3 py-2 text-sm font-medium text-black transition-all hover:bg-blue-200"
                     >
                       Add{" "}
                       {selectedIds.size > 0

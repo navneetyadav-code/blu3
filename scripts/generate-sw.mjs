@@ -10,7 +10,7 @@ const CACHE = `blu3-${version}`;
 
 const swContent = `const CACHE = ${JSON.stringify(CACHE)};
 
-const PRECACHE_URLS = ["/", "/browse", "/manifest.json"];
+const PRECACHE_URLS = ["/", "/browse", "/manifest.json", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -32,7 +32,7 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/")) {
+  if (url.pathname.startsWith("/api/") || event.request.destination === "audio" || /\\.(mp3|m4a|aac|ogg|opus|webm)$/i.test(url.pathname)) {
     event.respondWith(
       fetch(event.request).catch(() => new Response(null, { status: 503 })),
     );
@@ -46,7 +46,7 @@ self.addEventListener("fetch", (event) => {
           caches.open(CACHE).then((cache) => cache.put(event.request, copy));
           return res;
         })
-        .catch(() => caches.match(event.request).then((cached) => cached || new Response(null, { status: 503 }))),
+        .catch(() => caches.match(event.request).then((cached) => cached || caches.match("/").then((root) => root || new Response(null, { status: 503 })))),
     );
     return;
   }
@@ -58,6 +58,7 @@ self.addEventListener("fetch", (event) => {
 self.addEventListener("message", (event) => {
   const { type, roomCode, data } = event.data ?? {};
   if (!type) return;
+  if (type === "SKIP_WAITING" || type === "SKIP_WAITING_ACTIVATED") { self.skipWaiting(); return; }
 
   if (type === "ROOM_CACHE_PUT") {
     if (!roomCode || !data) return;

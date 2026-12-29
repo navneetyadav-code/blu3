@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { QueueAndHistory } from "./QueueAndHistory";
+import { UpNextPanel } from "./UpNextPanel";
 import { ChatPanel } from "./ChatPanel";
 import { MembersPopup } from "./MembersPopup";
 import { LeavePopup } from "./LeavePopup";
@@ -17,9 +17,17 @@ interface Member {
 }
 interface Message {
   id: string;
+  userId: string;
   name: string;
   text: string;
   avatar?: string;
+  ts: number;
+  kind?: "text" | "voice";
+  audio?: string;
+  durationSec?: number;
+  replyTo?: { id: string; name: string; text: string };
+  reactions?: Record<string, string>;
+  readBy?: string[];
 }
 
 interface Props {
@@ -36,6 +44,7 @@ interface Props {
   canControlPlayback: boolean;
   handleAdminPlayTrack: (track: Track) => void;
   removeFromQueue: (id: string) => void;
+  reorderQueue?: (trackIds: string[]) => void;
   addToQueue: (track: Track) => void;
   activeVideoId: string | null | undefined;
   roomTheme: RoomTheme;
@@ -72,6 +81,16 @@ interface Props {
   handleSendChat?: () => void;
   nextTrack?: Track | null;
   sendGif?: (gifUrl: string) => void;
+  upNext?: Track[];
+  currentTrack?: Track | null;
+  onReaction?: (emoji: string) => void;
+  recommendations?: Track[];
+  onBrowse?: () => void;
+  sheetExpanded?: boolean;
+  onToggleSheet?: (expand: boolean) => void;
+  onSheetDown?: (y: number) => void;
+  onSheetMove?: (y: number) => void;
+  onSheetUp?: () => void;
 }
 
 export function RightSidebar({
@@ -82,6 +101,7 @@ export function RightSidebar({
   canControlPlayback,
   handleAdminPlayTrack,
   removeFromQueue,
+  reorderQueue,
   addToQueue,
   activeVideoId,
   playerState,
@@ -106,6 +126,16 @@ export function RightSidebar({
   handleSendChat,
   nextTrack,
   sendGif,
+  upNext = [],
+  currentTrack,
+  onReaction,
+  recommendations = [],
+  onBrowse,
+  sheetExpanded,
+  onToggleSheet,
+  onSheetDown,
+  onSheetMove,
+  onSheetUp,
 }: Props) {
   const [showMembersPopup, setShowMembersPopup] = useState(false);
   const [isMembersVisible, setIsMembersVisible] = useState(false);
@@ -155,14 +185,14 @@ export function RightSidebar({
         style={getRoomThemeVars(roomTheme)}
       >
         <div className="flex h-full min-h-0 flex-col text-white overflow-hidden">
-          <div className=" px-2 max-sm:pt-2 sm:pt-2.5 pb-2  shrink-0">
+          <div className="px-2 max-sm:pt-1.5 sm:pt-2.5 pb-1 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center">
                 <button
                   onClick={openMembers}
                   className="flex gap-0.5 ml-2.5 cursor-pointer"
                 >
-                  {members.map((m, i) => (
+                  {members.slice(0,5).map((m, i) => (
                     <div
                       key={i}
                       className="flex items-center rounded-full -ml-2.5 h-6 w-6"
@@ -185,7 +215,7 @@ export function RightSidebar({
                       )}
                     </div>
                   ))}
-                </button>
+                {members.length>5 && <span className="ml-1 text-[10px] text-white/60">+{members.length-5}</span>}</button>
                 {onChatToggle && (
                   <button
                     onClick={onChatToggle}
@@ -248,25 +278,27 @@ export function RightSidebar({
                   }
                   nextTrack={nextTrack}
                   sendGif={sendGif}
+                  onReaction={onReaction}
                 />
               ) : (
-                <QueueAndHistory
-                  queue={queue}
-                  recentTracks={recentTracks}
+                <UpNextPanel
+                  upNext={upNext}
+                  recommendations={recommendations}
                   canControlPlayback={canControlPlayback}
-                  handleAdminPlayTrack={handleAdminPlayTrack}
-                  removeFromQueue={removeFromQueue}
-                  addToQueue={addToQueue}
                   activeVideoId={activeVideoId}
-                  playerState={playerState}
-                  shuffleEnabled={shuffleEnabled}
-                  repeatMode={repeatMode}
-                  onToggleShuffle={onToggleShuffle}
-                  onCycleRepeat={onCycleRepeat}
+                  onPlayTrack={handleAdminPlayTrack}
+                  onBrowse={() => onBrowse?.()}
                   onSearchClick={onSearchClick}
-                  clearQueue={clearQueue}
-                  userName={user?.name}
-                  resolveLink={resolveLink}
+                  recentTracks={recentTracks}
+                  currentTrack={currentTrack ?? null}
+                  queueIds={queue.map((t) => t.id)}
+                  onReorderQueue={reorderQueue}
+                  onRemoveFromQueue={removeFromQueue}
+                  sheetExpanded={sheetExpanded}
+                  onToggleSheet={onToggleSheet}
+                  onSheetDown={onSheetDown}
+                  onSheetMove={onSheetMove}
+                  onSheetUp={onSheetUp}
                 />
               )}
             </div>

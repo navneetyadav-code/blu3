@@ -4,7 +4,7 @@ import { Track } from "@/utils/types";
 import { usePlaylists } from "@/hooks/usePlaylists";
 import { apiFetch } from "@/lib/api";
 import { Icon } from "@/hooks/useIcon";
-import { Trash2, Plus } from "lucide-react";
+import { Trash2, Plus, Compass } from "lucide-react";
 import { PlaylistModal } from "./PlaylistModal";
 import { ImportToast, type ImportStatus } from "./ImportToast";
 import { EmptyQueue } from "./EmptyQueue";
@@ -12,6 +12,7 @@ import { QueueManageBar } from "./QueueManageBar";
 import { QueueMenu } from "./QueueMenu";
 import { QueueTrackItem } from "./QueueTrackItem";
 import { HistoryTrackItem } from "./HistoryTrackItem";
+import { BrowseOverlay } from "./BrowseOverlay";
 
 interface Props {
   queue: Track[];
@@ -94,6 +95,7 @@ export function QueueAndHistory({
   }, [showMenu]);
 
   const [showPlaylistModal, setShowPlaylistModal] = useState(false);
+  const [browseOpen, setBrowseOpen] = useState(false);
   const [importStatus, setImportStatus] = useState<ImportStatus>({
     type: "idle",
   });
@@ -168,6 +170,15 @@ export function QueueAndHistory({
         </span>
 
         <div className="ml-auto relative flex gap-1 items-center">
+          <button
+            onClick={() => setBrowseOpen(true)}
+            className="flex h-9 w-fit px-4 gap-1.5 text-sm items-center justify-center rounded-lg bg-white text-black hover:bg-white/85 font-semibold cursor-pointer transition-all"
+            title="Browse songs"
+          >
+            <Compass size={17} className="-ml-1" />
+            {"Browse"}
+          </button>
+
           <button
             onClick={() => onSearchClick?.()}
             className="flex h-9 w-fit px-5 gap-1 text-sm items-center justify-center rounded-lg bg-white/30 backdrop-blur-md text-white hover:bg-white/40 font-normal cursor-pointer transition-all"
@@ -302,6 +313,14 @@ export function QueueAndHistory({
         )}
       </section>
 
+      <BrowseOverlay
+        isOpen={browseOpen}
+        onClose={() => setBrowseOpen(false)}
+        canControlPlayback={canControlPlayback}
+        activeVideoId={activeVideoId}
+        onPlayTrack={handleAdminPlayTrack}
+        onAddToQueue={addToQueue}
+      />
       <PlaylistModal
         open={showPlaylistModal}
         onClose={() => setShowPlaylistModal(false)}

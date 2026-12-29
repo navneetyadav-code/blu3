@@ -26,11 +26,11 @@ export function SharePopup({ isVisible, roomCode, onClose }: SharePopupProps) {
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center transition-opacity duration-200 ease-in-out ${isVisible ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+      data-portal-modal="true" inert={!isVisible} aria-hidden={!isVisible} className={`fixed inset-0 z-50 flex items-center justify-center transition-opacity duration-200 ease-in-out ${isVisible ? "opacity-100" : "opacity-0 pointer-events-none"}`}
       onClick={onClose}
     >
       <div
-        className="w-[360px] p-5 text-center flex flex-col items-center border border-white/20 bg-black/55 backdrop-blur-3xl rounded-[24px]"
+        className="w-[360px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-24px)] overflow-y-auto p-5 text-center flex flex-col items-center border border-white/20 bg-black/55 backdrop-blur-3xl rounded-[24px]"
         onClick={(e) => e.stopPropagation()}
       >
         <p className="text-white text-lg font-semibold mb-3">Share Room</p>

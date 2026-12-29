@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PlaylistsProvider } from "@/hooks/usePlaylists";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
+import { InstallAppButton } from "@/components/InstallAppButton";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://blu3.in"),
@@ -138,9 +139,10 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="min-h-full flex flex-col">
-        <PlaylistsProvider>{children}</PlaylistsProvider>
-        <ServiceWorkerRegistrar />
+      <body className="min-h-full flex flex-col bg-[#05060f]">
+        <div className="dj-lights" aria-hidden />
+        <div className="relative flex min-h-full flex-1 flex-col"><PlaylistsProvider>{children}</PlaylistsProvider></div>
+        <InstallAppButton /><ServiceWorkerRegistrar />
       </body>
     </html>
   );

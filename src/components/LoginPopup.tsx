@@ -92,7 +92,7 @@ function LoginPopup() {
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/55 transition-opacity duration-200 ease-in-out ${visible ? "opacity-100" : "opacity-0"}`}
+      data-portal-modal="true" inert={!visible} aria-hidden={!visible} className={`fixed inset-0 z-50 flex items-center justify-center bg-black/55 transition-opacity duration-200 ease-in-out ${visible ? "opacity-100" : "opacity-0 pointer-events-none"}`}
     >
       <LoginCard onLogin={handleLogin} />
     </div>,

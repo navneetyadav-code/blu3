@@ -82,7 +82,7 @@ export function ImportLinkPopup({
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center transition-opacity duration-200 ease-in-out ${
+      inert={!isVisible} aria-hidden={!isVisible} className={`fixed inset-0 z-50 flex items-center justify-center transition-opacity duration-200 ease-in-out ${
         isVisible ? "opacity-100" : "opacity-0 pointer-events-none"
       }`}
       onClick={handleClose}

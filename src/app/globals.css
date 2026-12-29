@@ -292,3 +292,112 @@ body {
         width: 150px;
     }
 }
+
+/* ===== Glassmorphism + DJ lights (2026-12-24) ===== */
+.glass {
+  background: linear-gradient(145deg, rgba(28,30,44,.88), rgba(10,11,20,.82)); color:#fff;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255,255,255,.16);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 18px 50px rgba(0,0,0,.45);
+}
+.glass-strong {
+  background: linear-gradient(150deg, rgba(30,32,48,.94), rgba(8,9,18,.92)); color:#fff;
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border: 1px solid rgba(255,255,255,.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 24px 70px rgba(0,0,0,.55);
+}
+.glass-card {
+  background: linear-gradient(150deg, rgba(34,36,54,.82), rgba(14,15,26,.78)); color:#fff;
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(255,255,255,.12);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 10px 34px rgba(0,0,0,.35);
+  transition: transform .25s ease, background .25s ease, border-color .25s ease;
+}
+.glass-card:hover {
+  background: linear-gradient(150deg, rgba(46,48,70,.90), rgba(20,21,36,.86));
+  border-color: rgba(255,255,255,.24);
+  transform: translateY(-3px);
+}
+.dj-lights {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  background: #05060f;
+}
+.dj-lights::before, .dj-lights::after {
+  content: ""; position: absolute; inset: -35%;
+  will-change: transform; /* transform/opacity only: GPU-safe, no filter repaint */
+}
+.dj-lights::before {
+  background:
+    radial-gradient(38% 30% at 18% 22%, rgba(var(--dj-a,255,0,128),.34), transparent 70%),
+    radial-gradient(34% 28% at 82% 18%, rgba(var(--dj-b,0,200,255),.30), transparent 70%),
+    radial-gradient(40% 34% at 72% 82%, rgba(var(--dj-c,124,58,237),.32), transparent 72%),
+    radial-gradient(30% 26% at 22% 84%, rgba(var(--dj-b,29,185,84),.24), transparent 70%);
+  filter: blur(46px) saturate(150%);
+  opacity: calc(.55 + var(--dj-energy,.5) * .45);
+  transition: opacity .18s linear;
+  animation: djDrift 16s ease-in-out infinite alternate;
+}
+.dj-lights::after {
+  background:
+    conic-gradient(from 210deg at 50% -12%, transparent 0deg, rgba(255,0,128,.10) 14deg, transparent 30deg, rgba(0,200,255,.09) 52deg, transparent 70deg, rgba(255,190,0,.07) 92deg, transparent 112deg, rgba(124,58,237,.10) 138deg, transparent 160deg),
+    radial-gradient(70% 55% at 50% 115%, rgba(0,0,0,.88), transparent 72%);
+  mix-blend-mode: screen;
+  animation: djSway 11s ease-in-out infinite alternate;
+  transform-origin: 50% 0%;
+}
+@keyframes djDrift {
+  0% { transform: translate(-3%,-2%) scale(1) rotate(0deg); }
+  50% { transform: translate(3%,2.5%) scale(1.12) rotate(4deg); }
+  100% { transform: translate(-2%,3%) scale(1.06) rotate(-4deg); }
+}
+@keyframes djHue { to { filter: blur(46px) saturate(170%) hue-rotate(70deg); } }
+@keyframes djSway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+.nav-active {
+  color: #fff !important;
+  background: linear-gradient(145deg, rgba(29,185,84,.38), rgba(255,255,255,.12));
+  border: 1px solid rgba(255,255,255,.22);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 0 22px rgba(29,185,84,.45);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dj-lights::before, .dj-lights::after { animation: none; }
+  .glass-card { transition: none; }
+  .glass-card:hover { transform: none; }
+}
+/* DJ lights pulse with music */
+body.dj-playing .dj-lights::before {
+  animation: djDrift 7s ease-in-out infinite alternate, djBeat var(--dj-tempo,.55s) ease-in-out infinite alternate;
+}
+body.dj-playing .dj-lights::after { animation: djSway 4.5s ease-in-out infinite alternate; }
+@keyframes djBeat {
+  from { transform: scale(1); }
+  to { transform: scale(calc(1 + var(--dj-energy,.5) * .07)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.dj-playing .dj-lights::before, body.dj-playing .dj-lights::after { animation: none; }
+}
+
+/* Vibe Mode: ON = full song-reactive DJ lights (transform/opacity only,
+   GPU-safe); OFF = calm static background; hidden tab pauses motion. */
+body.vibe-on.dj-playing .dj-lights::before { opacity: calc(.7 + var(--dj-energy,.5) * .3); }
+body.vibe-on.dj-playing .dj-lights::after { animation: djSway 3.6s ease-in-out infinite alternate; }
+body.vibe-off .dj-lights::before, body.vibe-off .dj-lights::after,
+body.vibe-off.dj-playing .dj-lights::before, body.vibe-off.dj-playing .dj-lights::after {
+  animation: none; will-change: auto;
+}
+body.vibe-off .dj-lights::before { opacity: .35; filter: blur(60px) saturate(90%); }
+body.vibe-off .dj-lights::after { opacity: .4; }
+body.dj-hidden .dj-lights::before, body.dj-hidden .dj-lights::after { animation-play-state: paused; }
+
+/* Up-next sheet: while not full, list touch drives sheet expansion first
+   (scroll-up expands, then list scrolls); full sheet scrolls natively. */
+@media (max-width: 639px) {
+  [data-sheet-full="false"] [data-sheet-scroll] { touch-action: none; }
+}
+
+html,body{overflow-x:clip}
+@media (max-width:639px){input,textarea,select{font-size:16px!important}}

@@ -8,6 +8,7 @@ import { Link as LinkIcon, Heart } from "@phosphor-icons/react";
 import { Track } from "@/utils/types";
 import { TrackImage } from "@/components/ui/TrackImage";
 import { apiFetch } from "@/lib/api";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
 
 interface Props {
   open: boolean;
@@ -32,6 +33,7 @@ export function PlaylistModal({
   resolveLink,
   addToQueue,
 }: Props) {
+  const trapRef = useFocusTrap<HTMLDivElement>(open);
   const [queuingLiked, setQueuingLiked] = useState(false);
   const [likedCount, setLikedCount] = useState(0);
   const [likedPlaylistId, setLikedPlaylistId] = useState<string | null>(null);
@@ -195,7 +197,7 @@ export function PlaylistModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/20 backdrop-blur-sm"
+      ref={trapRef} role="dialog" aria-modal="true" aria-label="Playlists" tabIndex={-1} data-portal-modal="true" className="fixed inset-0 z-[60] outline-none flex items-center justify-center bg-black/20 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

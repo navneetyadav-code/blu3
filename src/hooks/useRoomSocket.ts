@@ -10,6 +10,13 @@ export interface ChatMessage {
   avatar?: string;
   text: string;
   ts: number;
+  kind?: "text" | "voice";
+  audio?: string;
+  durationSec?: number;
+  replyTo?: { id: string; name: string; text: string };
+  reactions?: Record<string, string>;
+  readBy?: string[];
+  status?: "sending" | "sent";
 }
 
 export interface Member {
@@ -61,7 +68,7 @@ interface SeekMessage {
 }
 
 type RoomSocketMessage =
-  | { type: "clock_sync"; serverTime: number }
+  | { type: "clock_sync"; serverTime: number; clientTime?: number }
   | {
       type: "play";
       videoId: string;
@@ -97,6 +104,9 @@ type RoomSocketMessage =
     }
   | { type: "room:member_left"; members?: Member[]; userId?: string }
   | { type: "chat:message"; message: ChatMessage }
+  | { type: "chat:typing"; userId: string; name: string; typing: boolean }
+  | { type: "chat:reaction"; messageId: string; userId: string; emoji: string }
+  | { type: "chat:read"; messageId: string; userId: string }
   | {
       type: "playback:sync";
       videoId: string | null;
@@ -141,6 +151,9 @@ export function useRoomSocket({
 }: UseRoomSocketProps) {
   const wsRef = useRef<WebSocket | null>(null);
   const clockOffsetRef = useRef(0);
+  const clockSamplesRef = useRef<Array<{ rtt: number; offset: number; at: number }>>([]);
+  const hasClockSampleRef = useRef(false);
+  const clockBurstTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const [connected, setConnected] = useState(false);
   const [initialDataLoaded, setInitialDataLoaded] = useState(false);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
@@ -153,6 +166,7 @@ export function useRoomSocket({
     repeatMode: "off",
   });
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
   const [recentTracks, setRecentTracks] = useState<RecentTrack[]>([]);
   const [queue, setQueue] = useState<Track[]>([]);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
@@ -210,6 +224,23 @@ export function useRoomSocket({
     }
   }, []);
 
+  const sendClockSyncBurst = useCallback((count: number) => {
+    for (let i = 0; i < count; i++) {
+      const timer = setTimeout(() => {
+        const ws = wsRef.current;
+        if (ws?.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              type: "clock_sync_request",
+              clientTime: Date.now(),
+            }),
+          );
+        }
+      }, i * 300);
+      clockBurstTimersRef.current.push(timer);
+    }
+  }, []);
+
   const scheduleReconnect = useCallback(() => {
     if (disposedRef.current) return;
     const attempt = reconnectAttemptRef.current;
@@ -228,9 +259,27 @@ export function useRoomSocket({
 
     switch (msg.type) {
       case "clock_sync": {
-        const offset = msg.serverTime - Date.now();
-        clockOffsetRef.current = offset;
-        setClockOffsetMs(offset);
+        const now = Date.now();
+        if (typeof msg.clientTime === "number") {
+          const rtt = now - msg.clientTime;
+          if (rtt < 0 || rtt > 2000) break;
+          const offset = msg.serverTime + rtt / 2 - now;
+          const samples = clockSamplesRef.current.filter(
+            (s) => now - s.at < 60000,
+          );
+          samples.push({ rtt, offset, at: now });
+          clockSamplesRef.current = samples.slice(-12);
+          const best = clockSamplesRef.current.reduce((a, b) =>
+            b.rtt < a.rtt ? b : a,
+          );
+          hasClockSampleRef.current = true;
+          clockOffsetRef.current = best.offset;
+          setClockOffsetMs(best.offset);
+        } else if (!hasClockSampleRef.current) {
+          const offset = msg.serverTime - now;
+          clockOffsetRef.current = offset;
+          setClockOffsetMs(offset);
+        }
         break;
       }
       case "room:joined":
@@ -264,8 +313,23 @@ export function useRoomSocket({
         setMembers(msg.members ?? []);
         break;
       case "chat:message":
-        setMessages((prev) => [...prev.slice(-199), msg.message]);
+        setMessages((prev) => [...prev.slice(-199), { ...msg.message, status: "sent" as const }]);
         if (!chatOpenRef.current) setUnreadChatCount((c) => c + 1);
+        break;
+      case "chat:typing":
+        setTypingUsers((prev) => {
+          const next = { ...prev };
+          if (msg.typing) next[msg.userId] = msg.name; else delete next[msg.userId];
+          return next;
+        });
+        break;
+      case "chat:reaction":
+        setMessages((prev) => prev.map((m) => m.id === msg.messageId
+          ? { ...m, reactions: { ...(m.reactions ?? {}), [msg.userId]: msg.emoji } } : m));
+        break;
+      case "chat:read":
+        setMessages((prev) => prev.map((m) => m.id === msg.messageId
+          ? { ...m, readBy: Array.from(new Set([...(m.readBy ?? []), msg.userId])) } : m));
         break;
       case "play":
         setPlayback({
@@ -363,6 +427,7 @@ export function useRoomSocket({
         for (const msg of pending) {
           ws.send(msg);
         }
+        sendClockSyncBurst(5);
       };
       ws.onclose = () => {
         if (wsRef.current === ws) wsRef.current = null;
@@ -373,15 +438,19 @@ export function useRoomSocket({
       ws.onerror = () => {};
       ws.onmessage = handleMessage;
     })();
-  }, [handleMessage, scheduleReconnect]);
+  }, [handleMessage, scheduleReconnect, sendClockSyncBurst]);
 
   connectRef.current = connectWs;
 
   useEffect(() => {
     disposedRef.current = false;
+    clockSamplesRef.current = [];
+    hasClockSampleRef.current = false;
     connectWs();
     return () => {
       disposedRef.current = true;
+      clockBurstTimersRef.current.forEach(clearTimeout);
+      clockBurstTimersRef.current = [];
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
       wsRef.current?.close();
@@ -392,18 +461,30 @@ export function useRoomSocket({
   useEffect(() => {
     if (!roomCode) return;
     const interval = setInterval(() => {
-      safeSend(JSON.stringify({ type: "clock_sync_request" }));
-    }, 300000);
+      sendClockSyncBurst(3);
+    }, 30000);
     return () => clearInterval(interval);
-  }, [roomCode, safeSend]);
+  }, [roomCode, sendClockSyncBurst]);
 
   const sendChat = useCallback(
-    (text: string) => {
+    (text: string, replyTo?: ChatMessage["replyTo"]) => {
       if (!text.trim()) return;
-      safeSend(JSON.stringify({ type: "chat:send", text }));
+      safeSend(JSON.stringify({ type: "chat:send", text, ...(replyTo ? { replyTo } : {}) }));
     },
     [safeSend],
   );
+  const sendTyping = useCallback((typing: boolean) => {
+    safeSend(JSON.stringify({ type: "chat:typing", typing }));
+  }, [safeSend]);
+  const sendChatReaction = useCallback((messageId: string, emoji: string) => {
+    safeSend(JSON.stringify({ type: "chat:react", messageId, emoji }));
+  }, [safeSend]);
+  const sendChatRead = useCallback((messageId: string) => {
+    safeSend(JSON.stringify({ type: "chat:read", messageId }));
+  }, [safeSend]);
+  const sendVoiceNote = useCallback((audio: string, durationSec: number) => {
+    safeSend(JSON.stringify({ type: "chat:voice", audio, durationSec }));
+  }, [safeSend]);
 
   const sendPlay = useCallback(
     (track: {
@@ -486,6 +567,20 @@ export function useRoomSocket({
     [safeSend],
   );
 
+  const reorderQueue = useCallback(
+    (trackIds: string[]) => {
+      setQueue((prev) => {
+        const byId = new Map(prev.map((t) => [t.id, t]));
+        const listed = trackIds.map((id) => byId.get(id)).filter(Boolean) as Track[];
+        const listedIds = new Set(listed.map((t) => t.id));
+        let i = 0;
+        return prev.map((t) => (listedIds.has(t.id) ? listed[i++] : t));
+      });
+      safeSend(JSON.stringify({ type: "queue:reorder", trackIds }));
+    },
+    [safeSend],
+  );
+
   const clearQueue = useCallback(() => {
     safeSend(JSON.stringify({ type: "queue:clear" }));
   }, [safeSend]);
@@ -504,6 +599,11 @@ export function useRoomSocket({
     queue,
     setQueue,
     sendChat,
+    sendTyping,
+    sendChatReaction,
+    sendChatRead,
+    sendVoiceNote,
+    typingUsers,
     sendPlay,
     sendPause,
     sendSeek,
@@ -515,6 +615,7 @@ export function useRoomSocket({
     getSyncedPosition,
     addToQueue,
     removeFromQueue,
+    reorderQueue,
     cycleQueueCurrent,
     clearQueue,
     unreadChatCount,

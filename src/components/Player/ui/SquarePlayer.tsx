@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Track } from "@/utils/types";
 import { fmtSec } from "@/utils/formatters";
 import Image from "next/image";
@@ -121,6 +121,7 @@ export function SquarePlayer({
   hideWaves = false,
   forcePlayIcon = false,
 }: Props) {
+  const [scrubTime, setScrubTime] = useState<number | null>(null);
   const isPlaying = playerState === "playing";
   const isLoading = playerState === "loading";
   const title =
@@ -161,8 +162,10 @@ export function SquarePlayer({
       }
     };
 
+    let cachedMidY = 0; let frameCount = 0;
     const loop = (ts: number) => {
-      syncSize();
+      if (document.hidden) { rafRef.current = requestAnimationFrame(loop); return; }
+      if (frameCount++ % 30 === 0) syncSize();
       const ctx = canvas.getContext("2d");
       if (!ctx) {
         rafRef.current = requestAnimationFrame(loop);
@@ -194,9 +197,12 @@ export function SquarePlayer({
       const mt = ease(morphTRef.current);
       ctx.clearRect(0, 0, W, H);
 
-      const aRect = artWrap.getBoundingClientRect();
-      const fRect = frame.getBoundingClientRect();
-      const midY = aRect.top - fRect.top + aRect.height / 2;
+      if (frameCount % 30 === 1 || !cachedMidY) {
+        const aRect = artWrap.getBoundingClientRect();
+        const fRect = frame.getBoundingClientRect();
+        cachedMidY = aRect.top - fRect.top + aRect.height / 2;
+      }
+      const midY = cachedMidY;
 
       const baseYs = Array.from(
         { length: NUM_LINES },
@@ -227,7 +233,7 @@ export function SquarePlayer({
         ctx.strokeStyle = "rgba(255,255,255,0.85)";
         ctx.lineWidth = 2.8;
         ctx.beginPath();
-        for (let x = 0; x <= W; x += 2) {
+        for (let x = 0; x <= W; x += 4) {
           const y = baseY + Math.sin(freq * x - scroll) * amp;
           x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
         }
@@ -252,7 +258,7 @@ export function SquarePlayer({
   return (
     <div
       ref={frameRef}
-      className="flex flex-col text-white items-center justify-between   sm:rounded-[28px] max-sm:p-0  sm:p-3 h-full  sm:h-full overflow-hidden w-full relative"
+      className="flex flex-col text-white items-center justify-center sm:justify-between sm:rounded-[28px] max-sm:p-2 sm:p-3 h-full  sm:h-full overflow-hidden w-full relative"
     >
       {!hideWaves && (
         <canvas
@@ -261,7 +267,7 @@ export function SquarePlayer({
         />
       )}
       {/*<div className=" w-full py-4 px-4.5 sm:p-0 sm:absolute top-3 left-3 sm:rounded-full "></div>*/}
-      <div className="w-full flex  items-center justify-between pt-4 pb  pb-8 px-4 sm:p-0 sm:pb-6  ">
+      <div className="w-full flex items-center justify-between pt-0 pb-1 px-2 sm:p-0 sm:pb-6 max-sm:absolute max-sm:left-0 max-sm:top-0 max-sm:z-10 max-sm:px-3 max-sm:pt-2">
         <Image
           width={1200}
           height={1200}
@@ -275,7 +281,7 @@ export function SquarePlayer({
       <div className="w-full flex flex-col justify-center items-center h-fit">
         <div
           ref={wrapRef}
-          className="w-[70%] aspect-square sm:w-[clamp(4rem,39vh,1000rem)]  rounded-xl overflow-hidden mb-3 border border-white/10 relative select-none shadow-[0_0_40px_-8px_rgba(255,255,255,0.15)] mx-auto"
+          className="w-[62vw] max-w-[260px] max-sm:max-h-[38dvh] aspect-square sm:w-[min(39vh,100%)] max-w-full rounded-2xl overflow-hidden mb-3 border border-white/10 relative select-none shadow-[0_0_40px_-8px_rgba(255,255,255,0.15)] mx-auto"
         >
           <TrackImage
             src={albumArt}
@@ -286,31 +292,32 @@ export function SquarePlayer({
           />
         </div>
 
-        <div className="w-[90%] flex justify-center overflow-hidden items-center mb-3 shrink-0">
+        <div className="w-[94%] flex justify-center overflow-hidden items-center mb-1 shrink-0">
           <div className="text-center w-fit flex-1">
-            <p className="text-white text-lg  sm:text-base truncate tracking-wide">
+            <p className="text-white text-lg font-bold sm:text-base truncate tracking-wide">
               {displayTitle}
             </p>
             {subtitle && (
-              <p className="text-white/70 text-[10px] sm:text-xs truncate">
+              <p className="text-white/70 text-xs sm:text-xs truncate">
                 {subtitle}
               </p>
             )}
           </div>
         </div>
-        <div className="w-[78%] sm:w-[70%] px-2 my-2 shrink-0">
+        <div className="w-[88%] sm:w-[70%] px-2 my-1 shrink-0">
           <div className="flex  items-center gap-2">
             <span className="text-[10px] text-white/80 tabular-nums w-7 text-right shrink-0">
-              {fmtSec(currentTime)}
+              {fmtSec(scrubTime ?? currentTime)}
             </span>
             <div className="flex-1">
               <Slider
                 value={currentTime}
                 onValueChange={(v) => onSeek?.(v)}
+                onScrub={setScrubTime}
                 min={0}
                 max={Math.max(duration, 1)}
                 step={0.5}
-                className="cursor-pointer"
+                className="cursor-pointer py-2.5 -my-1.5"
                 trackClassName="h-1.25  bg-white/10"
                 rangeClassName="bg-gradient-to-r  from-white/60 to-white"
                 thumbClassName="bg-white"
@@ -321,7 +328,7 @@ export function SquarePlayer({
             </span>
           </div>
         </div>
-        <div className="flex items-center justify-center gap-2 sm:gap-2 mt-3 flex-nowrap w-full select-none">
+        <div className="flex items-center justify-center gap-2 sm:gap-2 mt-1.5 flex-nowrap w-full select-none">
           <button
             onClick={onSkipBack}
             disabled={!onSkipBack}
@@ -330,7 +337,7 @@ export function SquarePlayer({
           >
             <Icon name="skip-back" size={22} className="text-current" />
           </button>
-          <div className="h-14 w-14 items-center flex justify-center rounded-full p-0.5 border-[2.5] border-white">
+          <div className="h-11 w-11 sm:h-14 sm:w-14 items-center flex justify-center rounded-full p-0.5 border-[2.5] border-white">
             <button
               onClick={onPlayPause}
               disabled={!onPlayPause}
@@ -356,7 +363,7 @@ export function SquarePlayer({
           </button>
           <button
             onClick={onMute}
-            className="s ml-2 text-white hover:text-white rounded-full transition-all cursor-pointer shrink-0"
+            className="s ml-2 text-white hover:text-white rounded-full transition-all cursor-pointer shrink-0 max-sm:hidden"
             aria-label={isMuted ? "Unmute" : "Mute"}
           >
             {isMuted || volume === 0 ? (
@@ -367,14 +374,15 @@ export function SquarePlayer({
               <Icon name="vol-full" size={20} className="text-white/80" />
             )}
           </button>
-          <div className="w-16 sm:w-22 shrink-0">
+          <div className="w-16 sm:w-22 shrink-0 max-sm:hidden">
             <Slider
               value={isMuted ? 0 : volume}
               onValueChange={onVolume}
+              onScrub={(v) => { if (v !== null) onVolume(v); }}
               min={0}
               max={100}
               step={1}
-              className="cursor-pointer"
+              className="cursor-pointer py-2.5 -my-1.5"
               trackClassName="h-1.25 -mb-0.75 bg-white/20"
               rangeClassName="bg-white -mb-0.75"
               thumbClassName="bg-white -mb-0.75"
@@ -401,7 +409,7 @@ export function SquarePlayer({
           )}
         </div>
       </div>
-      <div className="w-full pt-6 flex justify-between items-center -ml-4 sm:-ml-1 -mt-4 px-4 sm:px-1">
+      <div className="hidden sm:flex w-full pt-6 justify-between items-center -ml-4 sm:-ml-1 -mt-4 px-4 sm:px-1">
         <div className="flex gap-2 items-center" />
         <div className="flex gap-2 items-center">
           <a
